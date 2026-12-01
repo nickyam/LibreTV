@@ -24,9 +24,10 @@ const SITE_CONFIG = {
 };
 
 // 源清单版本号：改了 API_SITES 或默认选中源时必须 +1，老用户会自动迁移
-const SOURCES_VERSION = 3;
+// 4：2026-12-01 极速资源（jisu / jszyapi.com）实测每次搜索 HTTP 500，已下线
+const SOURCES_VERSION = 4;
 // 首次访问 / 源清单升级后的默认选中源（均为实测可搜索的精确源）
-const DEFAULT_API_IDS = ['ruyi', 'jisu', 'uku', 'ikun'];
+const DEFAULT_API_IDS = ['ruyi', 'uku', 'ikun'];
 
 // API站点配置
 // 2026-11-25 全量实测（走本站 /proxy/ 链路，关键词「甄嬛传/庆余年/沙丘」三轮验证）：
@@ -35,11 +36,6 @@ const API_SITES = {
     ruyi: {
         api: 'https://cj.rycjapi.com/api.php/provide/vod',
         name: '如意资源',
-    },
-    jisu: {
-        api: 'https://jszyapi.com/api.php/provide/vod',
-        name: '极速资源',
-        detail: 'https://jszyapi.com',
     },
     hhzy: {
         api: 'https://hhzyapi.com/api.php/provide/vod',
@@ -111,6 +107,8 @@ const API_SITES = {
         api: 'https://api.apibdzy.com/api.php/provide/vod',
         name: '百度云资源'
     },
+    // ==== 以下为 2026-12-01 实测失效，已下线 ====
+    // jisu:    { api: 'https://jszyapi.com/api.php/provide/vod', name: '极速资源' },        // 每次搜索 HTTP 500（曾是默认源，用户首屏必现黄条）
     // ==== 以下为 2026-11-25 实测失效，已下线 ====
     // tyyszy:  { api: 'https://tyyszy.com/api.php/provide/vod', name: '天涯资源' },        // 返回「暂不支持搜索」
     // heimuer: { api: 'https://json.heimuer.xyz/api.php/provide/vod', name: '黑木耳' },      // 域名已换成网页，返回 HTML
