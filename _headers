@@ -1,0 +1,11 @@
+# Cloudflare Pages 响应头（构建后按路径匹配，边缘直接生效，不消耗 Functions 额度）
+# 文档：https://developers.cloudflare.com/pages/configuration/headers/
+#
+# 2026-12-01 只做「反套壳」这一件事：允许同源页面 iframe 本站，别人嵌不了。
+# 为什么不顺手加全量 CSP：本站依赖 AdSense、大量内联 onclick、Artplayer 动态注入，
+# 一条收太紧的 CSP 会把广告和播放器一起打掉。要上就分步走 report-only，别在这里赌。
+# 注意：_headers 只作用于静态资源，/proxy/* 这类 Pages Functions 的响应不经过这里。
+
+/*
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'
