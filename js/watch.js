@@ -4,6 +4,7 @@ window.onload = function() {
     const currentParams = new URLSearchParams(window.location.search);
     
     // 创建player.html的URL对象
+    // 保持带 .html：历史记录与 includes('player.html') 的判断依赖这个写法（见运维手册 §六）
     const playerUrlObj = new URL("player.html", window.location.origin);
     
     // 更新状态文本

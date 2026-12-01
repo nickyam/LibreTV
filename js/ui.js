@@ -1,4 +1,31 @@
 // UI相关函数
+
+// ---------------------------------------------------------------------------
+// 全站统一的转义工具。历史上每个渲染点各自写一遍 replace，漏一处就是一个 XSS，
+// 所以集中到这里，新代码一律走这两个函数，不要再手写 replace。
+//   escapeHtml：HTML 文本 / 属性上下文
+//   escapeJsArg：内联 onclick 里的 JS 字符串字面量（含引号、反斜杠、换行）
+// ---------------------------------------------------------------------------
+function escapeHtml(value) {
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeJsArg(value) {
+    // 先交给 JSON.stringify 处理引号、反斜杠、换行与 U+2028/2029，
+    // 再把结果里可能闭合 HTML 属性的字符转义掉
+    return JSON.stringify(String(value == null ? '' : value))
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function toggleSettings(e) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
@@ -464,8 +491,8 @@ function loadViewingHistory() {
 
         // 构建历史记录项HTML，添加删除按钮，需要放在position:relative的容器中
         return `
-            <div class="history-item cursor-pointer relative group" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
-                <button onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')"
+            <div class="history-item cursor-pointer relative group" onclick="playFromHistory(${escapeJsArg(item.url)}, ${escapeJsArg(item.title)}, ${Number(item.episodeIndex) || 0}, ${Number(item.playbackPosition) || 0})">
+                <button onclick="event.stopPropagation(); deleteHistoryItem(${escapeJsArg(safeURL)})"
                         class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-gray-400 hover:text-red-400 p-1 rounded-full hover:bg-gray-800 z-10"
                         title="删除记录">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

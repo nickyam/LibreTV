@@ -384,22 +384,57 @@ function fetchDoubanTags() {
 }
 
 // 渲染热门推荐内容
+// 骨架占位：先按真实卡片的结构与数量把高度占住。
+// 不这么做的话 #douban-results 初始高度为 0，数据回来一次性塞 16 张卡会把
+// 下方所有内容整体推走（实测 CLS 0.795，占全部位移的 97%）。
+function renderDoubanSkeletons(container, count) {
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < count; i++) {
+        const card = document.createElement("div");
+        card.className = "douban-skeleton bg-[#111] rounded-lg overflow-hidden flex flex-col shadow-md";
+        card.setAttribute("aria-hidden", "true");
+        card.innerHTML = `
+            <div class="w-full aspect-[2/3] bg-[#1a1a1a] animate-pulse"></div>
+            <div class="p-2 bg-[#111]">
+                <div class="h-5 rounded bg-[#1a1a1a] animate-pulse" style="width:75%;margin:0 auto;"></div>
+            </div>
+        `;
+        fragment.appendChild(card);
+    }
+    container.replaceChildren(fragment);
+}
+
+// 失败 / 空数据的统一出口：骨架留在原地并变暗，提示以绝对定位覆盖在网格顶部。
+// 绝对定位不参与布局，所以从「加载中」走到「失败」高度不变，不再产生位移。
+function showDoubanMessage(container, message, hint) {
+    container.querySelectorAll(".douban-skeleton").forEach(card => {
+        card.querySelectorAll(".animate-pulse").forEach(el => el.classList.remove("animate-pulse"));
+        card.style.opacity = "0.35";
+    });
+
+    let banner = container.querySelector(".douban-status");
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.className = "douban-status absolute top-0 left-0 right-0 z-10 text-center";
+        banner.style.pointerEvents = "none";
+        container.classList.add("relative");
+        container.appendChild(banner);
+    }
+    banner.innerHTML = `
+        <div class="inline-block border border-[#333] rounded-lg px-4 py-3 mt-6" style="background:rgba(0,0,0,0.85);">
+            <div class="text-red-400 text-sm">${message}</div>
+            ${hint ? `<div class="text-gray-500 text-xs mt-1">${hint}</div>` : ''}
+        </div>
+    `;
+}
+
 function renderRecommend(tag, pageLimit, pageStart) {
     const container = document.getElementById("douban-results");
     if (!container) return;
 
-    const loadingOverlayHTML = `
-        <div class="absolute inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-10">
-            <div class="flex items-center justify-center">
-                <div class="w-6 h-6 border-2 border-pink-500 border-t-transparent rounded-full animate-spin inline-block"></div>
-                <span class="text-pink-500 ml-4">加载中...</span>
-            </div>
-        </div>
-    `;
+    // 请求前先铺骨架，把位置占住
+    renderDoubanSkeletons(container, pageLimit);
 
-    container.classList.add("relative");
-    container.insertAdjacentHTML('beforeend', loadingOverlayHTML);
-    
     const target = `https://movie.douban.com/j/search_subjects?type=${doubanMovieTvCurrentSwitch}&tag=${tag}&sort=recommend&page_limit=${pageLimit}&page_start=${pageStart}`;
     
     // 使用通用请求函数
@@ -409,12 +444,7 @@ function renderRecommend(tag, pageLimit, pageStart) {
         })
         .catch(error => {
             console.error("获取豆瓣数据失败：", error);
-            container.innerHTML = `
-                <div class="col-span-full text-center py-8">
-                    <div class="text-red-400">❌ 获取豆瓣数据失败，请稍后重试</div>
-                    <div class="text-gray-500 text-sm mt-2">提示：使用VPN可能有助于解决此问题</div>
-                </div>
-            `;
+            showDoubanMessage(container, "❌ 获取豆瓣数据失败，请稍后重试", "提示：使用 VPN 可能有助于解决此问题");
         });
 }
 
@@ -494,32 +524,19 @@ function doubanImgError(img) {
 }
 
 // 抽取渲染豆瓣卡片的逻辑到单独函数
-// 把任意字符串安全地嵌入内联事件处理器的 JS 字符串字面量中。
-// 片名里出现单引号（如 Ocean's 8）会直接截断 '...' 导致语法错误、点击无反应，
-// 反斜杠和换行同理。先 JSON.stringify 得到合法 JS 字面量，再按 HTML 属性转义，
-// 浏览器解析属性时会把实体还原回原字符，JS 最终拿到的仍是正确字符串。
-function escapeJsArg(value) {
-    return JSON.stringify(String(value == null ? '' : value))
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+// 注：escapeHtml / escapeJsArg 已统一到 js/ui.js，此处不再重复定义。
 
 function renderDoubanCards(data, container) {
     // 创建文档片段以提高性能
     const fragment = document.createDocumentFragment();
     
-    // 如果没有数据
+    // 如果没有数据：骨架留在原地并变暗，不塌成一行（塌了会再产生一次大位移）
     if (!data.subjects || data.subjects.length === 0) {
-        const emptyEl = document.createElement("div");
-        emptyEl.className = "col-span-full text-center py-8";
-        emptyEl.innerHTML = `
-            <div class="text-pink-500">❌ 暂无数据，请尝试其他分类或刷新</div>
-        `;
-        fragment.appendChild(emptyEl);
-    } else {
+        showDoubanMessage(container, "❌ 暂无数据，请尝试其他分类或刷新", "");
+        return;
+    }
+
+    {
         // 循环创建每个影视卡片
         data.subjects.forEach(item => {
             const card = document.createElement("div");

@@ -1613,7 +1613,14 @@ async function showSwitchResourceModal() {
     const modalTitle = document.getElementById('modalTitle');
     const modalContent = document.getElementById('modalContent');
 
-    modalTitle.innerHTML = `<span class="break-words">${currentVideoTitle}</span>`;
+    // 用 DOM 构建 + textContent，不要拼 innerHTML。
+    // currentVideoTitle 直接来自 URL 的 title 参数，之前走 innerHTML 时
+    // 一条 ?title=<img src=x onerror=…> 的链接就能在本站执行任意 JS。
+    modalTitle.textContent = '';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'break-words';
+    titleSpan.textContent = currentVideoTitle;
+    modalTitle.appendChild(titleSpan);
     modalContent.innerHTML = '<div style="text-align:center;padding:20px;color:#aaa;grid-column:1/-1;">正在加载资源列表...</div>';
     modal.classList.remove('hidden');
 
@@ -1669,19 +1676,26 @@ async function showSwitchResourceModal() {
         // 修复 isCurrentSource 判断，确保类型一致
         const isCurrentSource = String(sourceKey) === String(currentSourceCode) && String(result.vod_id) === String(currentVideoId);
         const sourceName = resourceOptions.find(opt => opt.key === sourceKey)?.name || '未知资源';
+
+        // 全部经统一转义：这些字段来自第三方采集站的响应，不能直接拼 HTML
+        const safeName = escapeHtml(result.vod_name);
+        const safePic = escapeHtml(result.vod_pic);
+        const safeSourceName = escapeHtml(sourceName);
+        const sourceKeyArg = escapeJsArg(sourceKey);
+        const vodIdArg = escapeJsArg(result.vod_id);
         
         html += `
             <div class="relative group ${isCurrentSource ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:scale-105 transition-transform'}" 
-                 ${!isCurrentSource ? `onclick="switchToResource('${sourceKey}', '${result.vod_id}')"` : ''}>
+                 ${!isCurrentSource ? `onclick="switchToResource(${sourceKeyArg}, ${vodIdArg})"` : ''}>
                 <div class="aspect-[2/3] rounded-lg overflow-hidden bg-gray-800">
-                    <img src="${result.vod_pic}" 
-                         alt="${result.vod_name}"
+                    <img src="${safePic}" 
+                         alt="${safeName}"
                          class="w-full h-full object-cover"
                          onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNjY2IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMyIgeT0iMyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiByeD0iMiIgcnk9IjIiPjwvcmVjdD48cGF0aCBkPSJNMjEgMTV2NGEyIDIgMCAwIDEtMiAySDVhMiAyIDAgMCAxLTItMnYtNCI+PC9wYXRoPjxwb2x5bGluZSBwb2ludHM9IjE3IDggMTIgMyA3IDgiPjwvcG9seWxpbmU+PHBhdGggZD0iTTEyIDN2MTIiPjwvcGF0aD48L3N2Zz4='">
                 </div>
                 <div class="mt-1">
-                    <div class="text-xs font-medium text-gray-200 truncate">${result.vod_name}</div>
-                    <div class="text-[10px] text-gray-400">${sourceName}</div>
+                    <div class="text-xs font-medium text-gray-200 truncate">${safeName}</div>
+                    <div class="text-[10px] text-gray-400">${safeSourceName}</div>
                 </div>
                 ${isCurrentSource ? `
                     <div class="absolute inset-0 flex items-center justify-center">
@@ -1755,6 +1769,7 @@ async function switchToResource(sourceKey, vodId) {
         const targetUrl = data.episodes[targetIndex];
         
         // 构建播放页面URL
+        // 保持 player.html 写法：历史记录与 includes('player.html') 的判断依赖它（见运维手册 §六）
         const watchUrl = `player.html?id=${vodId}&source=${sourceKey}&url=${encodeURIComponent(targetUrl)}&index=${targetIndex}&title=${encodeURIComponent(currentVideoTitle)}`;
         
         // 保存当前状态到localStorage
