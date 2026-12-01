@@ -201,6 +201,43 @@ div.player-loading-text {
     color: #aaa;
 }
 
+/* 错层里的出口按钮：断源时用户此前唯一的动作是浏览器后退 */
+.error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 18px;
+}
+
+.error-action {
+    padding: 8px 18px;
+    border-radius: 8px;
+    border: 1px solid #444;
+    background-color: #222;
+    color: #e5e7eb;
+    font-size: 14px;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.error-action:hover {
+    background-color: #333;
+    border-color: #666;
+}
+
+.error-action.is-primary {
+    background-color: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+}
+
+.error-action.is-primary:hover {
+    background-color: #1d4ed8;
+    border-color: #60a5fa;
+}
+
 .episode-active {
     background-color: #3b82f6 !important;
     border-color: #60a5fa !important;

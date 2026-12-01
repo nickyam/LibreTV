@@ -91,6 +91,21 @@ let shortcutHintTimeout = null; // 用于控制快捷键提示显示时间
 let adFilteringEnabled = true; // 默认开启广告过滤
 let progressSaveInterval = null; // 定期保存进度的计时器
 let currentVideoUrl = ''; // 记录当前实际的视频URL
+
+// ---------------------------------------------------------------------------
+// 起播判死 + 播放中断监控
+// hls 的 NETWORK_ERROR / MEDIA_ERROR 分支是 hls.startLoad() / recoverMediaError()
+// 无限重试且从不告知用户，断源表现为永远转圈、播到一半断流则是画面冻住没任何提示。
+// 这里不再依赖 hls 自己什么时候放弃，改成自己判：起播 12 秒没画面算失败，
+// 播放中 15 秒没有进度算中断。区别在于「从没放出来」和「放着放着断了」对用户意义不同。
+// ---------------------------------------------------------------------------
+const START_TIMEOUT_MS = 12000;
+const STALL_TIMEOUT_MS = 15000;
+let startWatchdogTimer = null;
+let stallMonitorTimer = null;
+let lastMediaProgressAt = 0;
+let lastErrorKind = null;
+
 const isWebkit = (typeof window.webkitConvertPointFromNodeToPage === 'function')
 Artplayer.FULLSCREEN_WEB_IN_BODY = true;
 
@@ -154,7 +169,9 @@ function initializePageContent() {
                 // 替换当前URL
                 window.history.replaceState({}, '', url);
             } else {
-                showError('历史记录链接无效，请返回首页重新访问');
+                showError('历史记录链接无效，请返回首页重新访问', {
+                    subtitle: '这条记录的地址已不完整，回首页重新搜一次即可'
+                });
             }
         } catch (e) {
         }
@@ -221,11 +238,14 @@ function initializePageContent() {
     document.title = currentVideoTitle + ' - LibreTV播放器';
     document.getElementById('videoTitle').textContent = currentVideoTitle;
 
+    // 失败层的三个出口
+    setupErrorActions();
+
     // 初始化播放器
     if (videoUrl) {
         initPlayer(videoUrl);
     } else {
-        showError('无效的视频链接');
+        showError('无效的视频链接', { subtitle: '链接里缺少播放地址，回首页重新搜索即可' });
     }
 
     // 渲染源信息
@@ -405,6 +425,10 @@ function initPlayer(videoUrl) {
     // 换集/换源都从这里进，重置「已提示过跳过广告」的状态
     resetAdSkipNotice();
 
+    // 换集或重试时先收掉上一轮的失败层和判死计时器
+    hideError();
+    clearStartWatchdog();
+
     // 销毁旧实例
     if (art) {
         art.destroy();
@@ -500,15 +524,19 @@ function initPlayer(videoUrl) {
                 // 监听视频播放事件
                 video.addEventListener('playing', function () {
                     playbackStarted = true;
+                    noteMediaProgress();
+                    clearStartWatchdog();
                     document.getElementById('player-loading').style.display = 'none';
-                    document.getElementById('error').style.display = 'none';
+                    if (isErrorVisible()) hideError();
                 });
 
                 // 监听视频进度事件
                 video.addEventListener('timeupdate', function () {
+                    noteMediaProgress();
                     if (video.currentTime > 1) {
-                        // 视频进度超过1秒，隐藏错误（如果存在）
-                        document.getElementById('error').style.display = 'none';
+                        clearStartWatchdog();
+                        // 视频进度超过1秒，说明恢复播放了，收掉失败层
+                        if (isErrorVisible()) hideError();
                     }
                 });
 
@@ -585,6 +613,10 @@ function initPlayer(videoUrl) {
             }
         }
     });
+
+    // 起播判死 + 中断监控（阈值与理由见文件顶部注释）
+    startStallMonitor();
+    armStartWatchdog();
 
     // 自动隐藏工具栏的逻辑
     let hideTimer;
@@ -923,17 +955,138 @@ function filterAdsFromM3U8(m3u8Content) {
 
 
 // 显示错误
-function showError(message) {
-    // 在视频已经播放的情况下不显示错误
-    if (art && art.video && art.video.currentTime > 1) {
+// 记录一次媒体进度，供中断监控用
+function noteMediaProgress() {
+    lastMediaProgressAt = Date.now();
+}
+
+function clearStartWatchdog() {
+    if (startWatchdogTimer) {
+        clearTimeout(startWatchdogTimer);
+        startWatchdogTimer = null;
+    }
+}
+
+function isErrorVisible() {
+    const el = document.getElementById('error');
+    return !!el && el.style.display === 'flex';
+}
+
+// Artplayer 的控制条（进度条 + 按钮）层级高于失败层，会压在按钮上导致误点。
+// 注意 art.controls 是 Artplayer 的 API 对象、art.player 也不是 DOM 节点，
+// 要按容器 id + class 取真实的 .art-bottom。
+function setPlayerControlsVisible(visible) {
+    const root = document.getElementById('player');
+    const bottom = root && root.querySelector('.art-bottom');
+    if (bottom) bottom.style.display = visible ? '' : 'none';
+}
+
+function hideError() {
+    const el = document.getElementById('error');
+    if (el) el.style.display = 'none';
+    setPlayerControlsVisible(true);
+    lastErrorKind = null;
+}
+
+// 起播判死：到点还没出画面就给出口，不要让它一直转圈
+function armStartWatchdog() {
+    clearStartWatchdog();
+    lastMediaProgressAt = Date.now();
+    startWatchdogTimer = setTimeout(() => {
+        startWatchdogTimer = null;
+        if (window.isSwitchingVideo) return;
+        const video = art && art.video;
+        // 已经有进度了说明放出来了，交给中断监控
+        if (video && video.currentTime > 0.5) return;
+        showError('视频加载失败，这个源可能已失效', {
+            subtitle: '可以重试一次，或者直接换一个资源试试',
+            allowWhilePlaying: true,
+            kind: 'load'
+        });
+    }, START_TIMEOUT_MS);
+}
+
+// 播放中断监控：在播（非暂停、非结束）却 15 秒没有任何进度，判定中断
+function startStallMonitor() {
+    if (stallMonitorTimer) return;
+    stallMonitorTimer = setInterval(() => {
+        const video = art && art.video;
+        if (!video) return;
+        if (video.paused || video.ended) return;
+        if (window.isSwitchingVideo) return;
+        if (isErrorVisible()) return;
+        if (Date.now() - lastMediaProgressAt < STALL_TIMEOUT_MS) return;
+        showError('播放中断，画面已停止', {
+            subtitle: '网络或片源不稳定，可以重试或换个资源接着看',
+            allowWhilePlaying: true,
+            kind: 'stall'
+        });
+    }, 2000);
+}
+
+// 重试当前地址；进度由 initPlayer 从 localStorage 里的 videoProgress_* 恢复
+function retryPlayback() {
+    if (!currentVideoUrl) return;
+    hideError();
+    const loadingEl = document.getElementById('player-loading');
+    if (loadingEl) loadingEl.style.display = 'block';
+    initPlayer(currentVideoUrl);
+}
+
+function switchSourceFromError() {
+    hideError();
+    showSwitchResourceModal();
+}
+
+function setupErrorActions() {
+    const bind = (id, handler) => {
+        const el = document.getElementById(id);
+        // initializePageContent 可能被调用两次（密码验证前后），避免重复绑定
+        if (!el || el.dataset.bound === '1') return;
+        el.dataset.bound = '1';
+        el.addEventListener('click', handler);
+    };
+    bind('errorRetryBtn', retryPlayback);
+    bind('errorSwitchSourceBtn', switchSourceFromError);
+    bind('errorHomeBtn', goBack);
+}
+
+function showError(message, options = {}) {
+    const {
+        subtitle = '请尝试其他视频源或稍后重试',
+        // 已经播过的视频，瞬时错误仍然不打扰；但中断由 startStallMonitor 判定后放行
+        allowWhilePlaying = false,
+        kind = 'load'
+    } = options;
+
+    if (art && art.video && art.video.currentTime > 1 && !allowWhilePlaying) {
         return;
     }
+
+    clearStartWatchdog();
+    lastErrorKind = kind;
+
     const loadingEl = document.getElementById('player-loading');
     if (loadingEl) loadingEl.style.display = 'none';
     const errorEl = document.getElementById('error');
     if (errorEl) errorEl.style.display = 'flex';
     const errorMsgEl = document.getElementById('error-message');
     if (errorMsgEl) errorMsgEl.textContent = message;
+    const errorSubEl = document.getElementById('error-sub');
+    if (errorSubEl) errorSubEl.textContent = subtitle;
+
+    // 起播失败时「重试」更顺手，中断时「换源」更实用，主按钮跟着换
+    const retryBtn = document.getElementById('errorRetryBtn');
+    const switchBtn = document.getElementById('errorSwitchSourceBtn');
+    if (retryBtn && switchBtn) {
+        const primary = kind === 'stall' ? switchBtn : retryBtn;
+        const secondary = kind === 'stall' ? retryBtn : switchBtn;
+        primary.classList.add('is-primary');
+        secondary.classList.remove('is-primary');
+    }
+
+    // 收起控制条，别让进度条和播放键压在出口按钮上
+    setPlayerControlsVisible(false);
 }
 
 // 更新集数信息
