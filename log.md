@@ -1,5 +1,23 @@
 # log
 
+## 2026-12-01 第 5、6 条：CSS 合并 + 历史面板显示源名（已完成，未部署）
+
+- 做了什么：
+  - **CSS 合并**：新增 `scripts/bundle-css.mjs`，按每页原有加载顺序把 styles + 页面级 + tailwind 拼成一张（`css/index.bundle.css` / `player.bundle.css` / `about.bundle.css`），三个 HTML 各只引一张；`watch.html` 本来就 1 张，没动。源文件全部保留，改样式仍改 `css/*.css` 再跑 `npm run css:bundle`。`package.json` 加了 `css:bundle`，`build` 串成 `tw:build → css:bundle → stamp`，`check:assets` 追加了「产物是否过期」闸门。
+  - **历史面板源名**：`js/ui.js` 新增 `getSourceDisplayName()`，把 `uku` 这类 URL 键翻成 `API_SITES[key].name`；`custom_N` 取 `localStorage.customAPIs[N].name`；都查不到就原样返回（兼容历史遗留的显示名）。渲染处改走 `escapeHtml(getSourceDisplayName(...))`。
+- 现在到哪一步：改完并本地实测，指纹已重打，**未 commit、未 push**。
+- 实测（本地 Node 模拟 CDN：keep-alive + brotli + 并发，Chrome 限速两档，每态 7 轮中位数）：
+  - 请求数 index/player 3→1、about 2→1；brotli 后体积 10.7→10.4KB（几乎不变）。
+  - **FCP 没变快**：index 416→436ms（Fast 4G）、788→872ms（Slow 4G）；player/about 持平。原预期「省 2 个 RTT 换 FCP」证伪。
+  - **LCP 变快**：index 748→600ms（Fast 4G）、1324→1216ms（Slow 4G）；player 408→396ms。
+  - DCL：index 724→581ms，player/about 基本不变。
+  - 视觉回归：三页共 513 个元素 × 32 个计算样式属性逐项比对旧三张 vs 新一张，**差异 0**（唯一 1 项是 loading 旋转动画采样相位）。
+  - 历史面板：`uku→U酷影视`、`custom_0→我的私有源`、`ruyi→如意资源`、缺失→`未知来源`，截图排版正常。
+- 为什么 FCP 反而略差（结论留档，别再算错）：① 三张 CSS 在 HTTP/2 下并行拉取，不是串行累加 RTT；② Chrome partial rendering，先到的 `styles.css` 就够画首屏，合并后要等最慢那份（含 tailwind）到齐。真正受益的是 LCP。
+- 下一步：两条一起 push；之后按报告 §七 余下项（`/proxy/` 鉴权、安全响应头、摘死源）。
+- 谁做的：AI 改码 + 实测。
+
+
 ## 2026-12-01 第 3 条：播放失败出口（已完成，未部署）
 
 - 做了什么：给播放失败补上判定与出口，顺带移除页脚 BTC 捐助地址。

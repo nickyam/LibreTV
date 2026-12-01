@@ -32,11 +32,9 @@
 
     <!-- 首屏兜底底色：样式表到达前先铺深色，避免白闪一下 -->
     <style>html,body{background-color:#0f1622}</style>
-    <link rel="stylesheet" href="css/styles.css?v=3cd42124">
-    <link rel="stylesheet" href="css/player.css?v=7ec6be55">
-    <!-- Tailwind 预编译产物（源 tailwind/input.css + tailwind.config.cjs，改样式后跑 npm run tw:build）。
-         必须排在自定义 CSS 之后：线上 Play CDN 注入的 style 也在最后，utilities 才能盖住自定义样式。 -->
-    <link rel="stylesheet" href="css/tailwind.css?v=032e4ab6">
+    <!-- 全站样式（styles + 页面级 + tailwind 预编译产物，由 scripts/bundle-css.mjs 拼成一张，请求数 3→1）。
+         改样式请改 css/ 下的源文件，然后跑 npm run css:bundle。 -->
+    <link rel="stylesheet" href="css/player.bundle.css?v=d90936eb">
     
     <meta http-equiv="Cache-Control" content="no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -254,7 +252,7 @@
 
     <script src="js/config.js?v=8b9335e9"></script>
     <script src="js/password.js?v=b3fe615c"></script>
-    <script src="js/ui.js?v=399b29a6"></script>
+    <script src="js/ui.js?v=86570eec"></script>
     <script src="js/api.js?v=937ff3e4"></script>
     <script src="js/search.js?v=86fa3d35"></script>
     <script src="js/player.js?v=f2346a10"></script>

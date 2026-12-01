@@ -26,6 +26,34 @@ function escapeJsArg(value) {
         .replace(/'/g, '&#39;');
 }
 
+// ---------------------------------------------------------------------------
+// 资源键 → 展示名。history / 播放页存的 sourceName 是 URL 用的键（如 uku），
+// 直接渲染会把 "uku" 甩给用户看，这里统一翻成 API_SITES 里的中文名。
+// 自定义源（custom_N）从 localStorage 的 customAPIs 里取；查不到就原样返回，
+// 兼容历史里遗留的「已经是展示名」的旧记录。
+// ---------------------------------------------------------------------------
+function getSourceDisplayName(sourceKey) {
+    if (!sourceKey) return '未知来源';
+
+    if (typeof API_SITES !== 'undefined' && API_SITES[sourceKey] && API_SITES[sourceKey].name) {
+        return API_SITES[sourceKey].name;
+    }
+
+    if (String(sourceKey).indexOf('custom_') === 0) {
+        try {
+            const customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]');
+            const index = parseInt(String(sourceKey).replace('custom_', ''), 10);
+            const custom = customAPIs[index];
+            if (custom && custom.name) return custom.name;
+        } catch (e) {
+            // localStorage 内容坏了就退回原键，不影响历史面板渲染
+        }
+        return '自定义资源';
+    }
+
+    return sourceKey;
+}
+
 function toggleSettings(e) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
@@ -452,9 +480,7 @@ function loadViewingHistory() {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
 
-        const safeSource = item.sourceName ?
-            item.sourceName.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') :
-            '未知来源';
+        const safeSource = escapeHtml(getSourceDisplayName(item.sourceName));
 
         const episodeText = item.episodeIndex !== undefined ?
             `第${item.episodeIndex + 1}集` : '';
