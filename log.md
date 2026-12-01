@@ -1,5 +1,22 @@
 # log
 
+## 2026-12-01 第 8、9 条：安全响应头 + 摘掉死源 jisu（已完成，未部署）
+
+- 做了什么：
+  - **安全响应头**：新建仓库根 `_headers`，只有 `X-Frame-Options: SAMEORIGIN` 与 `Content-Security-Policy: frame-ancestors 'self'`，挡住第三方 iframe 套壳。刻意不加全量 CSP（AdSense + 内联 onclick + Artplayer 注入会被一起打掉），要上得先 report-only。选了 `_headers` 而不是 `functions/_middleware.js`：前者边缘直接加头不占 Functions 额度，后者会让每个静态请求都过一遍 Worker。
+  - **摘掉死源**：`API_SITES` 删 jisu（挪进「已下线」注释区），`DEFAULT_API_IDS` 变 `['ruyi','uku','ikun']`，`SOURCES_VERSION` 3→4。
+- 现在到哪一步：改完并本地实测，指纹已重打，**未 commit、未 push**。
+- 关键点：**下线一个源必须连 `API_SITES` 定义一起删**。迁移逻辑是「过滤掉 `API_SITES` 里不存在的 id」，只改默认列表的话老用户勾着的 jisu 不会被剔除，照样 500。
+- 实测三种用户（拦截 `/proxy/` 计数 + 返回空结果，避免网络抖动）：
+  - 新用户 → 勾选 3 源、只打 3 源、无黄条、设置里无「极速资源」。
+  - 老用户（版本 3、勾选含 jisu）→ 迁移后 3 源，无黄条。
+  - 老用户（只勾了 jisu）→ 过滤后为空回退默认 3 源，不会变零源。
+- 未验证项：`_headers` 本地静态服务器不读，**只能上线后 `curl -I` 确认**；另 `_headers` 不作用于 `/proxy/*` 的 Functions 响应。
+- 用户决策：`/proxy/` 鉴权**不做**（线上 `PASSWORD` 为空，根本没有密码门；真鉴权会打断 PWA/TV 盒子/分享链接）。要收紧就做目标域名白名单，不做鉴权。
+- 下一步：push 后确认响应头生效。
+- 谁做的：AI 改码 + 实测。
+
+
 ## 2026-12-01 第 5、6 条：CSS 合并 + 历史面板显示源名（已完成，未部署）
 
 - 做了什么：
